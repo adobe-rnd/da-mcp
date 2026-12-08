@@ -287,3 +287,46 @@ describe('DAAdminClient preview/publish', () => {
     }
   });
 });
+
+describe('DAAdminClient site config and status (legacy admin.hlx.page)', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let client: DAAdminClient;
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    client = new DAAdminClient({
+      apiToken: 'my-token',
+      daadminService: createFakeDaadminService(new Response('', { status: 200, headers: {} })),
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads the whole site configuration from the config service', async () => {
+    fetchMock.mockResolvedValue(json({ content: { source: { type: 'markup' } } }));
+    const result = await client.getSiteConfig('acme', 'site1');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://admin.hlx.page/config/acme/sites/site1.json');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer my-token');
+    expect(result).toEqual({ content: { source: { type: 'markup' } } });
+  });
+
+  it('updates a sub-configuration such as the index definition', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await client.updateSiteConfig('acme', 'site1', 'content/query.yaml', 'version: 1\n', 'text/yaml');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://admin.hlx.page/config/acme/sites/site1/content/query.yaml');
+    expect(init.method).toBe('POST');
+    expect(new Headers(init.headers).get('Content-Type')).toBe('text/yaml');
+  });
+
+  it('reads the state of a page on the main ref', async () => {
+    fetchMock.mockResolvedValue(json({ preview: { status: 200 } }));
+    await client.getStatus('acme', 'site1', 'docs/page');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://admin.hlx.page/status/acme/site1/main/docs/page');
+  });
+});

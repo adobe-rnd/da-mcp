@@ -19,6 +19,9 @@ import {
   handleUnpreviewContent,
   handlePublishContent,
   handleUnpublishContent,
+  handleGetStatus,
+  handleGetSiteConfig,
+  handleUpdateSiteConfig,
 } from '../../src/mcp/handlers';
 
 // Mock the DA Admin Client
@@ -796,5 +799,82 @@ describe('Handler path normalization', () => {
       expect(result.isError).toBe(true);
       expect(mockClient.uploadMedia).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('Site config and status handlers', () => {
+  let mockClient: any;
+
+  beforeEach(() => {
+    mockClient = {
+      getStatus: vi.fn().mockResolvedValue({ preview: { status: 200 } }),
+      getSiteConfig: vi.fn().mockResolvedValue({ content: {} }),
+      updateSiteConfig: vi.fn().mockResolvedValue({}),
+    };
+  });
+
+  it('asks the status of the extension-less page path', async () => {
+    await handleGetStatus(mockClient, { org: 'acme', repo: 'site1', path: '/en/item-1.html' });
+    expect(mockClient.getStatus).toHaveBeenCalledWith('acme', 'site1', 'en/item-1');
+  });
+
+  it('reads the whole configuration when no sub-path is given', async () => {
+    const result = await handleGetSiteConfig(mockClient, { org: 'acme', repo: 'site1' });
+    expect(mockClient.getSiteConfig).toHaveBeenCalledWith('acme', 'site1', undefined);
+    expect(JSON.parse(result.content[0].text)).toEqual({ content: {} });
+  });
+
+  it('reads a sub-configuration path without its leading slash', async () => {
+    await handleGetSiteConfig(mockClient, { org: 'acme', repo: 'site1', path: '/content/query.yaml' });
+    expect(mockClient.getSiteConfig).toHaveBeenCalledWith('acme', 'site1', 'content/query.yaml');
+  });
+
+  it('refuses configuration paths that climb out of the site', async () => {
+    const result = await handleGetSiteConfig(mockClient, { org: 'acme', repo: 'site1', path: '../other/config' });
+    expect(result.isError).toBe(true);
+    expect(mockClient.getSiteConfig).not.toHaveBeenCalled();
+  });
+
+  it('updates with POST by default and passes the content type through', async () => {
+    await handleUpdateSiteConfig(mockClient, {
+      org: 'acme', repo: 'site1', path: 'content.json', content: '{"source":{"type":"sourcebus"}}', contentType: 'application/json',
+    });
+    expect(mockClient.updateSiteConfig).toHaveBeenCalledWith('acme', 'site1', 'content.json', '{"source":{"type":"sourcebus"}}', 'application/json', 'POST');
+  });
+
+  it('reports an API rejection as a tool error', async () => {
+    mockClient.updateSiteConfig.mockRejectedValue({ status: 400, message: 'Bad Request', details: { xError: "Bad 'query' config" } });
+    const result = await handleUpdateSiteConfig(mockClient, {
+      org: 'acme', repo: 'site1', path: 'content/query.yaml', content: 'x', contentType: 'text/yaml', method: 'PUT',
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('400');
+  });
+});
+
+describe('Preview and publish of sheets', () => {
+  let mockClient: any;
+
+  beforeEach(() => {
+    mockClient = {
+      previewContent: vi.fn().mockResolvedValue({ success: true }),
+      publishContent: vi.fn().mockResolvedValue({ success: true }),
+      getStatus: vi.fn().mockResolvedValue({}),
+    };
+  });
+
+  it('previews a JSON sheet under its .json path', async () => {
+    await handlePreviewContent(mockClient, { org: 'acme', repo: 'site1', path: '/en/rums-data.json' });
+    expect(mockClient.previewContent).toHaveBeenCalledWith('acme', 'site1', 'en/rums-data.json');
+  });
+
+  it('publishes redirects.json under its .json path', async () => {
+    await handlePublishContent(mockClient, { org: 'acme', repo: 'site1', path: 'redirects.json' });
+    expect(mockClient.publishContent).toHaveBeenCalledWith('acme', 'site1', 'redirects.json');
+  });
+
+  it('still previews a page without its .html extension', async () => {
+    await handlePreviewContent(mockClient, { org: 'acme', repo: 'site1', path: 'docs/page.html' });
+    expect(mockClient.previewContent).toHaveBeenCalledWith('acme', 'site1', 'docs/page');
   });
 });

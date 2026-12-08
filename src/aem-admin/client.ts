@@ -13,6 +13,7 @@ import {
   DAMediaContent,
   DAMediaReference,
   DAOperationResponse,
+  SiteConfigWriteMethod,
 } from '../da-admin/types';
 import {
   AemAdminClientOptions,
@@ -345,5 +346,41 @@ export class AemAdminClient implements IAdminClient {
     const endpoint = `/${org}/sites/${repo}/live/${path}`;
     await this.request<unknown>(endpoint, { method: 'DELETE' });
     return { success: true, path };
+  }
+
+  /**
+   * Preview, live and index state of a page.
+   */
+  async getStatus(org: string, repo: string, path: string): Promise<unknown> {
+    return this.request<unknown>(`/${org}/sites/${repo}/status/${path}`);
+  }
+
+  /**
+   * The site configuration (config service), or one of its sub-configurations
+   * such as `content.json` or `content/query.yaml`.
+   */
+  async getSiteConfig(org: string, repo: string, configPath?: string): Promise<unknown> {
+    const endpoint = configPath
+      ? `/${org}/sites/${repo}/config/${configPath}`
+      : `/${org}/sites/${repo}/config.json`;
+    return this.request<unknown>(endpoint);
+  }
+
+  /**
+   * Create (PUT) or update (POST) a sub-configuration of the site.
+   */
+  async updateSiteConfig(
+    org: string,
+    repo: string,
+    configPath: string,
+    content: string,
+    contentType: string,
+    method: SiteConfigWriteMethod = 'POST',
+  ): Promise<unknown> {
+    return this.request<unknown>(`/${org}/sites/${repo}/config/${configPath}`, {
+      method,
+      body: content,
+      headers: { 'Content-Type': contentType },
+    });
   }
 }

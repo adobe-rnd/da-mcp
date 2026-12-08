@@ -13,6 +13,7 @@ import {
   DAMediaReference,
   DAOperationResponse,
   IAdminClient,
+  SiteConfigWriteMethod,
 } from './types';
 import { buildEditUrl } from '../utils/path';
 import { FlagRow, rowsToMap } from '../utils/flags';
@@ -573,5 +574,42 @@ export class DAAdminClient implements IAdminClient {
     const endpoint = `/live/${org}/${repo}/main/${path}`;
     await this.requestHlx<unknown>(endpoint, { method: 'DELETE' });
     return { success: true, path };
+  }
+
+  /**
+   * Preview, live and index state of a page, from the Helix admin API on the
+   * `main` ref (same host and ref as the preview/live operations above).
+   */
+  async getStatus(org: string, repo: string, path: string): Promise<unknown> {
+    return this.requestHlx<unknown>(`/status/${org}/${repo}/main/${path}`);
+  }
+
+  /**
+   * The site configuration from the config service on admin.hlx.page, or one
+   * of its sub-configurations such as `content.json` or `content/query.yaml`.
+   */
+  async getSiteConfig(org: string, repo: string, configPath?: string): Promise<unknown> {
+    const endpoint = configPath
+      ? `/config/${org}/sites/${repo}/${configPath}`
+      : `/config/${org}/sites/${repo}.json`;
+    return this.requestHlx<unknown>(endpoint);
+  }
+
+  /**
+   * Create (PUT) or update (POST) a sub-configuration of the site.
+   */
+  async updateSiteConfig(
+    org: string,
+    repo: string,
+    configPath: string,
+    content: string,
+    contentType: string,
+    method: SiteConfigWriteMethod = 'POST',
+  ): Promise<unknown> {
+    return this.requestHlx<unknown>(`/config/${org}/sites/${repo}/${configPath}`, {
+      method,
+      body: content,
+      headers: { 'Content-Type': contentType },
+    });
   }
 }

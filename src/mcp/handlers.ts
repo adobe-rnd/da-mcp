@@ -3,8 +3,8 @@
  * Business logic for each MCP tool
  */
 
-import { DAAPIError, IAdminClient } from '../da-admin/types';
-import { normalizePath, normalizePagePath, stripFileExtension } from '../utils/path';
+import { DAAPIError, IAdminClient, SiteConfigWriteMethod } from '../da-admin/types';
+import { normalizePath, normalizePagePath, toWebPath } from '../utils/path';
 
 /**
  * Format error for MCP client
@@ -691,7 +691,7 @@ export async function handlePreviewContent(
   args: { org: string; repo: string; path: string },
 ) {
   try {
-    const normalizedPath = stripFileExtension(normalizePath(args.path)!);
+    const normalizedPath = toWebPath(normalizePath(args.path)!);
     const response = await client.previewContent(args.org, args.repo, normalizedPath);
     return {
       content: [
@@ -722,7 +722,7 @@ export async function handleUnpreviewContent(
   args: { org: string; repo: string; path: string },
 ) {
   try {
-    const normalizedPath = stripFileExtension(normalizePath(args.path)!);
+    const normalizedPath = toWebPath(normalizePath(args.path)!);
     const response = await client.unpreviewContent(args.org, args.repo, normalizedPath);
     return {
       content: [
@@ -753,7 +753,7 @@ export async function handlePublishContent(
   args: { org: string; repo: string; path: string },
 ) {
   try {
-    const normalizedPath = stripFileExtension(normalizePath(args.path)!);
+    const normalizedPath = toWebPath(normalizePath(args.path)!);
     const response = await client.publishContent(args.org, args.repo, normalizedPath);
     return {
       content: [
@@ -784,7 +784,7 @@ export async function handleUnpublishContent(
   args: { org: string; repo: string; path: string },
 ) {
   try {
-    const normalizedPath = stripFileExtension(normalizePath(args.path)!);
+    const normalizedPath = toWebPath(normalizePath(args.path)!);
     const response = await client.unpublishContent(args.org, args.repo, normalizedPath);
     return {
       content: [
@@ -804,5 +804,90 @@ export async function handleUnpublishContent(
       ],
       isError: true,
     };
+  }
+}
+
+function toolResult(response: unknown) {
+  return {
+    content: [{ type: 'text', text: typeof response === 'string' ? response : JSON.stringify(response, null, 2) }],
+  };
+}
+
+function toolError(error: unknown) {
+  return { content: [{ type: 'text', text: formatError(error) }], isError: true };
+}
+
+/**
+ * Normalizes a config sub-path ("/content/query.yaml" -> "content/query.yaml")
+ * and rejects paths that would leave the site's configuration.
+ */
+function normalizeConfigPath(path: string | undefined): string | undefined {
+  const normalized = normalizePath(path);
+  if (normalized && normalized.split('/').some((segment) => segment === '..' || segment === '.')) {
+    throw Object.assign(new Error(`Invalid configuration path: ${path}`), { status: 400 });
+  }
+  return normalized || undefined;
+}
+
+/**
+ * Handler for da_get_status tool
+ */
+export async function handleGetStatus(
+  client: IAdminClient,
+  args: { org: string; repo: string; path: string },
+) {
+  try {
+    const normalizedPath = toWebPath(normalizePath(args.path)!);
+    return toolResult(await client.getStatus(args.org, args.repo, normalizedPath));
+  } catch (error) {
+    return toolError(error);
+  }
+}
+
+/**
+ * Handler for da_get_site_config tool
+ */
+export async function handleGetSiteConfig(
+  client: IAdminClient,
+  args: { org: string; repo: string; path?: string },
+) {
+  try {
+    const configPath = normalizeConfigPath(args.path);
+    return toolResult(await client.getSiteConfig(args.org, args.repo, configPath));
+  } catch (error) {
+    return toolError(error);
+  }
+}
+
+/**
+ * Handler for da_update_site_config tool
+ */
+export async function handleUpdateSiteConfig(
+  client: IAdminClient,
+  args: {
+    org: string;
+    repo: string;
+    path: string;
+    content: string;
+    contentType: string;
+    method?: SiteConfigWriteMethod;
+  },
+) {
+  try {
+    const configPath = normalizeConfigPath(args.path);
+    if (!configPath) {
+      throw Object.assign(new Error('A configuration path is required, e.g. "content.json" or "content/query.yaml"'), { status: 400 });
+    }
+    const response = await client.updateSiteConfig(
+      args.org,
+      args.repo,
+      configPath,
+      args.content,
+      args.contentType,
+      args.method || 'POST',
+    );
+    return toolResult(response);
+  } catch (error) {
+    return toolError(error);
   }
 }

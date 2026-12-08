@@ -84,6 +84,9 @@ export interface DAAPIError {
   backend?: 'da-admin' | 'aem-admin';
 }
 
+/** Writes allowed on the site configuration: PUT creates, POST updates. */
+export type SiteConfigWriteMethod = 'POST' | 'PUT';
+
 export interface IAdminClient {
   listSources(org: string, repo: string, path?: string): Promise<DAListSourcesResponse>;
   getSource(org: string, repo: string, path: string): Promise<DASourceContent>;
@@ -136,4 +139,14 @@ export interface IAdminClient {
   unpreviewContent(org: string, repo: string, path: string): Promise<DAOperationResponse>;
   publishContent(org: string, repo: string, path: string): Promise<DAOperationResponse>;
   unpublishContent(org: string, repo: string, path: string): Promise<DAOperationResponse>;
+  getStatus(org: string, repo: string, path: string): Promise<unknown>;
+  getSiteConfig(org: string, repo: string, configPath?: string): Promise<unknown>;
+  updateSiteConfig(
+    org: string,
+    repo: string,
+    configPath: string,
+    content: string,
+    contentType: string,
+    method?: SiteConfigWriteMethod,
+  ): Promise<unknown>;
 }

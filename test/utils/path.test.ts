@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  normalizePath, normalizePagePath, buildEditUrl, buildAemUrls, buildDaUrl,
+  normalizePath, normalizePagePath, buildEditUrl, buildAemUrls, buildDaUrl, toWebPath,
 } from '../../src/utils/path';
 
 describe('normalizePath', () => {
@@ -206,5 +206,27 @@ describe('normalizePagePath', () => {
         liveUrl: 'https://main--site1--acme.aem.live/docs/page',
       });
     });
+  });
+});
+
+describe('toWebPath (preview/live/status resource path)', () => {
+  it('drops the document extension of a page', () => {
+    expect(toWebPath('docs/page.html')).toBe('docs/page');
+    expect(toWebPath('docs/page.md')).toBe('docs/page');
+  });
+
+  it('keeps a page path without extension unchanged', () => {
+    expect(toWebPath('en/rums/item-1')).toBe('en/rums/item-1');
+  });
+
+  it('keeps the extension of a sheet, which is previewed and served as .json', () => {
+    expect(toWebPath('en/rums-data.json')).toBe('en/rums-data.json');
+    expect(toWebPath('redirects.json')).toBe('redirects.json');
+  });
+
+  it('keeps the extension of media and other files', () => {
+    expect(toWebPath('media/bottle.jpg')).toBe('media/bottle.jpg');
+    expect(toWebPath('docs/guide.pdf')).toBe('docs/guide.pdf');
+    expect(toWebPath('icons/logo.svg')).toBe('icons/logo.svg');
   });
 });

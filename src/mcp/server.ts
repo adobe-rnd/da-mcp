@@ -23,6 +23,9 @@ import {
   handleLookupFragment,
   handlePreviewContent,
   handleUnpreviewContent,
+  handleGetStatus,
+  handleGetSiteConfig,
+  handleUpdateSiteConfig,
   handlePublishContent,
   handleUnpublishContent,
 } from './handlers';
@@ -215,6 +218,47 @@ export function createServer(client: IAdminClient, version: string): McpServer {
     }),
     annotations: { readOnlyHint: false, idempotentHint: true },
   }, (args) => handleUploadMedia(client, args) as Promise<CallToolResult>);
+
+  server.registerTool('da_get_status', {
+    description: 'Get the preview, live and index state of a page (whether it is previewed or published, '
+      + 'when, and by whom). Use it to verify a preview or publish, or before unpublishing.',
+    inputSchema: z.object({
+      org: z.string().describe('Organization name'),
+      repo: z.string().describe('Site / Repository name'),
+      path: z.string().describe('Path to the page. Any file extension (e.g. ".html") is stripped automatically.'),
+    }),
+    annotations: { readOnlyHint: true },
+  }, (args) => handleGetStatus(client, args) as Promise<CallToolResult>);
+
+  server.registerTool('da_get_site_config', {
+    description: 'Read the site configuration from the AEM configuration service: the whole site config, '
+      + 'or one sub-configuration such as "content.json" (content source), "content/query.yaml" (query index '
+      + 'definition) or "content/sitemap.yaml". Read it before updating it. '
+      + 'Endpoints and formats: https://www.aem.live/docs/api.html',
+    inputSchema: z.object({
+      org: z.string().describe('Organization name'),
+      repo: z.string().describe('Site / Repository name'),
+      path: z.string().optional().describe('Sub-configuration path, e.g. "content.json" or "content/query.yaml". Omit for the whole site config.'),
+    }),
+    annotations: { readOnlyHint: true },
+  }, (args) => handleGetSiteConfig(client, args) as Promise<CallToolResult>);
+
+  server.registerTool('da_update_site_config', {
+    description: 'Create or update one sub-configuration of the site in the AEM configuration service, '
+      + 'e.g. "content.json" to change the content source or "content/query.yaml" to define the query index. '
+      + 'POST updates an existing sub-configuration, PUT creates a missing one. Changes apply to the live site: '
+      + 'read the current value first and confirm the change with the user. '
+      + 'Endpoints and formats: https://www.aem.live/docs/api.html',
+    inputSchema: z.object({
+      org: z.string().describe('Organization name'),
+      repo: z.string().describe('Site / Repository name'),
+      path: z.string().describe('Sub-configuration path, e.g. "content.json" or "content/query.yaml"'),
+      content: z.string().describe('The new value, as text (JSON or YAML)'),
+      contentType: z.string().describe('Content type of the value, e.g. "application/json" or "text/yaml"'),
+      method: z.enum(['POST', 'PUT']).optional().describe('POST (default) updates, PUT creates'),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  }, (args) => handleUpdateSiteConfig(client, args) as Promise<CallToolResult>);
 
   server.registerTool('da_preview_content', {
     description: 'Preview a document, publishing it to the AEM Edge Delivery preview environment. '

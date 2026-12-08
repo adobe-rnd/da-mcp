@@ -15,6 +15,7 @@ import {
   DAMediaReference,
   DAOperationResponse,
   IAdminClient,
+  SiteConfigWriteMethod,
 } from '../da-admin/types';
 import { isHlx6 } from './detect';
 import { buildDaUrl } from '../utils/path';
@@ -260,5 +261,27 @@ export class AdminClient implements IAdminClient {
   async unpublishContent(org: string, repo: string, path: string): Promise<DAOperationResponse> {
     const { client } = await this.resolveClient(org, repo);
     return client.unpublishContent(org, repo, path);
+  }
+
+  async getStatus(org: string, repo: string, path: string): Promise<unknown> {
+    const { client } = await this.resolveClient(org, repo);
+    return client.getStatus(org, repo, path);
+  }
+
+  async getSiteConfig(org: string, repo: string, configPath?: string): Promise<unknown> {
+    const { client } = await this.resolveClient(org, repo);
+    return client.getSiteConfig(org, repo, configPath);
+  }
+
+  async updateSiteConfig(
+    org: string,
+    repo: string,
+    configPath: string,
+    content: string,
+    contentType: string,
+    method?: SiteConfigWriteMethod,
+  ): Promise<unknown> {
+    const { client } = await this.resolveClient(org, repo);
+    return client.updateSiteConfig(org, repo, configPath, content, contentType, method);
   }
 }

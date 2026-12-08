@@ -438,3 +438,56 @@ describe('AemAdminClient.getFlags', () => {
     logSpy.mockRestore();
   });
 });
+
+describe('AemAdminClient site config and status', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let client: AemAdminClient;
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    client = new AemAdminClient({ apiToken: 'test-token' });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads the whole site configuration', async () => {
+    fetchMock.mockResolvedValue(json({ content: { source: { type: 'sourcebus' } } }));
+    const result = await client.getSiteConfig('acme', 'site1');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.aem.live/acme/sites/site1/config.json');
+    expect(result).toEqual({ content: { source: { type: 'sourcebus' } } });
+  });
+
+  it('reads one sub-configuration such as the index definition', async () => {
+    fetchMock.mockResolvedValue(new Response('version: 1\n', { status: 200, headers: { 'content-type': 'text/yaml' } }));
+    const result = await client.getSiteConfig('acme', 'site1', 'content/query.yaml');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.aem.live/acme/sites/site1/config/content/query.yaml');
+    expect(result).toBe('version: 1\n');
+  });
+
+  it('switches the content store by posting the content sub-configuration', async () => {
+    fetchMock.mockResolvedValue(json({ source: { type: 'sourcebus' } }));
+    await client.updateSiteConfig('acme', 'site1', 'content.json', '{"source":{"type":"sourcebus"}}', 'application/json');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.aem.live/acme/sites/site1/config/content.json');
+    expect(init.method).toBe('POST');
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
+    expect(init.body).toBe('{"source":{"type":"sourcebus"}}');
+  });
+
+  it('creates a missing sub-configuration with PUT', async () => {
+    fetchMock.mockResolvedValue(new Response('', { status: 201 }));
+    await client.updateSiteConfig('acme', 'site1', 'content/query.yaml', 'version: 1\n', 'text/yaml', 'PUT');
+    expect(fetchMock.mock.calls[0][1].method).toBe('PUT');
+  });
+
+  it('reads the preview, live and index state of a page', async () => {
+    fetchMock.mockResolvedValue(json({ preview: { status: 200 }, live: { status: 404 } }));
+    const result = await client.getStatus('acme', 'site1', 'en/products/item-1');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.aem.live/acme/sites/site1/status/en/products/item-1');
+    expect(result).toEqual({ preview: { status: 200 }, live: { status: 404 } });
+  });
+});

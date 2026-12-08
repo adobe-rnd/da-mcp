@@ -6,7 +6,7 @@ A remote Model Context Protocol (MCP) server for Document Authoring (DA). This s
 
 ## Features
 
-- **17 DA Admin Tools**: Complete set of tools for managing DA repositories, including preview/publish
+- **20 DA Admin Tools**: Complete set of tools for managing DA repositories, including preview/publish
 - **Remote Access**: Deployable on Cloudflare Workers with global edge distribution
 - **Streamable HTTP**: Modern MCP transport protocol for remote servers
 - **Token Pass-through**: Simple authentication by passing DA API tokens through Authorization header
@@ -27,7 +27,7 @@ A remote Model Context Protocol (MCP) server for Document Authoring (DA). This s
 │  DA MCP                 │
 │  ┌──────────────────┐   │
 │  │   MCP Server     │   │
-│  │   (17 Tools)     │   │
+│  │   (20 Tools)     │   │
 │  └──────────────────┘   │
 └───────────┬─────────────┘
             │ HTTPS + Token
@@ -78,6 +78,9 @@ src/
 | `da_unpreview_content` | Remove a document's preview |
 | `da_publish_content` | Publish a document to live |
 | `da_unpublish_content` | Remove a document from live (unpublish) |
+| `da_get_status` | Preview, live and index state of a page |
+| `da_get_site_config` | Read the site configuration (config service), or a sub-configuration such as `content.json` or `content/query.yaml` |
+| `da_update_site_config` | Create (PUT) or update (POST) a sub-configuration of the site, e.g. the content source or the query index |
 
 `da_upload_media` accepts files up to 4.5 MiB. URL downloads are stopped when the
 actual byte count exceeds this limit, even without a trustworthy `Content-Length`.

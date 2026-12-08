@@ -225,7 +225,7 @@ export function createServer(client: IAdminClient, version: string): McpServer {
     inputSchema: z.object({
       org: z.string().describe('Organization name'),
       repo: z.string().describe('Site / Repository name'),
-      path: z.string().describe('Path to the page. Any file extension (e.g. ".html") is stripped automatically.'),
+      path: z.string().describe('Path to the page. The ".html" extension of a page is stripped automatically; sheets and files keep theirs (e.g. "data.json").'),
     }),
     annotations: { readOnlyHint: true },
   }, (args) => handleGetStatus(client, args) as Promise<CallToolResult>);
@@ -266,7 +266,7 @@ export function createServer(client: IAdminClient, version: string): McpServer {
     inputSchema: z.object({
       org: z.string().describe('Organization name'),
       repo: z.string().describe('Site / Repository name'),
-      path: z.string().describe('Path to the page to preview. Any file extension (e.g. ".html") is stripped automatically, since preview URLs never include one.'),
+      path: z.string().describe('Path to the page to preview. The ".html" extension of a page is stripped automatically (page URLs never include one); sheets and files keep theirs (e.g. "data.json").'),
     }),
     annotations: { readOnlyHint: false, idempotentHint: true },
   }, (args) => handlePreviewContent(client, args) as Promise<CallToolResult>);
@@ -276,7 +276,7 @@ export function createServer(client: IAdminClient, version: string): McpServer {
     inputSchema: z.object({
       org: z.string().describe('Organization name'),
       repo: z.string().describe('Site / Repository name'),
-      path: z.string().describe('Path to the page to unpreview. Any file extension (e.g. ".html") is stripped automatically, since preview URLs never include one.'),
+      path: z.string().describe('Path to the page to unpreview. The ".html" extension of a page is stripped automatically (page URLs never include one); sheets and files keep theirs (e.g. "data.json").'),
     }),
     annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: true },
   }, (args) => handleUnpreviewContent(client, args) as Promise<CallToolResult>);
@@ -287,7 +287,7 @@ export function createServer(client: IAdminClient, version: string): McpServer {
     inputSchema: z.object({
       org: z.string().describe('Organization name'),
       repo: z.string().describe('Site / Repository name'),
-      path: z.string().describe('Path to the page to publish. Any file extension (e.g. ".html") is stripped automatically, since live URLs never include one.'),
+      path: z.string().describe('Path to the page to publish. The ".html" extension of a page is stripped automatically (live URLs never include one); sheets and files keep theirs (e.g. "data.json").'),
     }),
     annotations: { readOnlyHint: false, idempotentHint: true },
   }, (args) => handlePublishContent(client, args) as Promise<CallToolResult>);
@@ -297,7 +297,7 @@ export function createServer(client: IAdminClient, version: string): McpServer {
     inputSchema: z.object({
       org: z.string().describe('Organization name'),
       repo: z.string().describe('Site / Repository name'),
-      path: z.string().describe('Path to the page to unpublish. Any file extension (e.g. ".html") is stripped automatically, since live URLs never include one.'),
+      path: z.string().describe('Path to the page to unpublish. The ".html" extension of a page is stripped automatically (live URLs never include one); sheets and files keep theirs (e.g. "data.json").'),
     }),
     annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: true },
   }, (args) => handleUnpublishContent(client, args) as Promise<CallToolResult>);

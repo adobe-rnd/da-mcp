@@ -63,6 +63,16 @@ export function stripFileExtension(path: string): string {
   return `${dir}${nameWithoutExtension}`;
 }
 
+/**
+ * Path of a resource on the preview/live/status routes. Documents (.html,
+ * .md) are page routes and drop their extension ('docs/page.html' ->
+ * 'docs/page'); sheets and files (.json, .jpg, .pdf, .svg…) are served
+ * and previewed under their own name, so their extension is kept.
+ */
+export function toWebPath(path: string): string {
+  return /\.(html?|md)$/i.test(path) ? stripFileExtension(path) : path;
+}
+
 export type AuthorUrlMode = 'edit' | 'sheet' | 'canvas';
 
 /**

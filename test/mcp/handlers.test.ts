@@ -851,3 +851,30 @@ describe('Site config and status handlers', () => {
     expect(result.content[0].text).toContain('400');
   });
 });
+
+describe('Preview and publish of sheets', () => {
+  let mockClient: any;
+
+  beforeEach(() => {
+    mockClient = {
+      previewContent: vi.fn().mockResolvedValue({ success: true }),
+      publishContent: vi.fn().mockResolvedValue({ success: true }),
+      getStatus: vi.fn().mockResolvedValue({}),
+    };
+  });
+
+  it('previews a JSON sheet under its .json path', async () => {
+    await handlePreviewContent(mockClient, { org: 'acme', repo: 'site1', path: '/en/rums-data.json' });
+    expect(mockClient.previewContent).toHaveBeenCalledWith('acme', 'site1', 'en/rums-data.json');
+  });
+
+  it('publishes redirects.json under its .json path', async () => {
+    await handlePublishContent(mockClient, { org: 'acme', repo: 'site1', path: 'redirects.json' });
+    expect(mockClient.publishContent).toHaveBeenCalledWith('acme', 'site1', 'redirects.json');
+  });
+
+  it('still previews a page without its .html extension', async () => {
+    await handlePreviewContent(mockClient, { org: 'acme', repo: 'site1', path: 'docs/page.html' });
+    expect(mockClient.previewContent).toHaveBeenCalledWith('acme', 'site1', 'docs/page');
+  });
+});

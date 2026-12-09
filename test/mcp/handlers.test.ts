@@ -967,6 +967,15 @@ describe('translation status handlers', () => {
     expect(body.projects[1]).toMatchObject({ id: '1600000000000', error: 'DA Admin API Error (404): Not Found' });
   });
 
+  it('includes page paths when includeUrls is set', async () => {
+    const result = await handleListTranslationProjects(mockClient, {
+      org: 'acme', repo: 'site1', limit: 1, includeUrls: true,
+    });
+    const body = JSON.parse(result.content[0].text);
+    expect(body.projects[0]).toMatchObject({ urlCount: 2, urls: ['/en/a', '/en/b'] });
+    expect(result.content[0].text).not.toContain('sourceContent');
+  });
+
   it('returns a list error when the folder cannot be read', async () => {
     mockClient.listTranslationProjects.mockRejectedValue({ status: 403, message: 'Forbidden', backend: 'da-admin' });
     const result = await handleListTranslationProjects(mockClient, { org: 'acme', repo: 'site1', archived: true });

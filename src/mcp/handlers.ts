@@ -990,7 +990,7 @@ async function mapWithConcurrency<T, R>(
  */
 export async function handleListTranslationProjects(
   client: ITranslationClient,
-  args: { org: string; repo: string; archived?: boolean; limit?: number },
+  args: { org: string; repo: string; archived?: boolean; limit?: number; includeUrls?: boolean },
 ) {
   try {
     const archived = args.archived ?? false;
@@ -1007,13 +1007,17 @@ export async function handleListTranslationProjects(
       try {
         const project = await client.getTranslationProject(args.org, args.repo, entry.id, archived);
         const langs: any[] = Array.isArray(project?.langs) ? project.langs : [];
+        const urls: any[] = Array.isArray(project?.urls) ? project.urls : [];
         return {
           ...base,
           title: project?.title,
           createdBy: project?.createdBy,
           ...getProjectStatuses(langs),
           languages: langs.map((lang) => lang?.code || lang?.name).filter(Boolean),
-          urlCount: Array.isArray(project?.urls) ? project.urls.length : 0,
+          urlCount: urls.length,
+          ...(args.includeUrls
+            ? { urls: urls.map((url) => url?.suppliedPath).filter(Boolean) }
+            : {}),
           locUrl: getLocUrl(args.org, args.repo, entry.id, archived, project?.view),
         };
       } catch (error) {

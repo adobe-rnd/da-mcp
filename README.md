@@ -79,7 +79,7 @@ src/
 | `da_publish_content` | Publish a document to live |
 | `da_unpublish_content` | Remove a document from live (unpublish) |
 | `da_create_translation_project` | Start a draft translation project for the loc app and return its link (`locUrl`); a user picks languages and sends it there |
-| `da_list_translation_projects` | List active or archived translation projects, newest first, with each project's translation and rollout status |
+| `da_list_translation_projects` | List active or archived translation projects, newest first, with each project's translation and rollout status. Set `includeUrls` to also get each project's page paths |
 | `da_get_translation_project` | Get one translation project's pages and per-language translation and rollout progress |
 | `da_get_translate_config` | Get a site's translation config (`translate.json`): service, languages, locales, and settings, with secrets redacted |
 

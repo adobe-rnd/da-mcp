@@ -294,6 +294,7 @@ export function createServer(
       limit: z.number().int().min(1).max(50)
         .optional()
         .describe('Maximum number of projects to return (1-50). Defaults to 20.'),
+      includeUrls: z.boolean().optional().describe('Also return each project\'s page paths as urls. Use it to find which projects contain a page. Defaults to false.'),
     }),
     annotations: { readOnlyHint: true },
   }, (args) => handleListTranslationProjects(client, args) as Promise<CallToolResult>);

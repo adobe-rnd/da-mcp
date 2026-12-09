@@ -70,7 +70,7 @@ describe('createServer preview/publish tool registration', () => {
   });
 
   it.each([
-    ['da_list_translation_projects', ['org', 'repo', 'archived', 'limit']],
+    ['da_list_translation_projects', ['org', 'repo', 'archived', 'limit', 'includeUrls']],
     ['da_get_translation_project', ['org', 'repo', 'id', 'archived']],
     ['da_get_translate_config', ['org', 'repo']],
   ])('registers %s as a read-only tool', (toolName, keys) => {

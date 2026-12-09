@@ -26,6 +26,7 @@ const legacyMethods = {
   publishContent: vi.fn().mockResolvedValue({ success: true, path: 'legacy' }),
   unpublishContent: vi.fn().mockResolvedValue({ success: true, path: 'legacy' }),
   getFlags: vi.fn().mockResolvedValue({}),
+  getTranslateConfig: vi.fn(),
 };
 
 const aemMethods = {
@@ -258,5 +259,109 @@ describe('AdminClient editUrl resolution', () => {
     const result = await client.updateSource('acme', 'site1', 'docs/page.html', '<p>hi</p>');
 
     expect(result).toEqual({ success: true, path: 'legacy' });
+  });
+});
+
+describe('AdminClient translation methods', () => {
+  let client: AdminClient;
+  const kv = { get: vi.fn(), put: vi.fn() } as any;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    client = new AdminClient({
+      apiToken: 'token', daadminService: {} as any, kv, imsProfileUrl: 'https://ims.test/profile',
+    });
+  });
+
+  it('writes the project to .da/translation/active on the legacy backend without probing HLX6', async () => {
+    const project = {
+      org: 'acme', site: 'site1', title: 't', view: 'basics', urls: [{ suppliedPath: '/a' }], modifiedDate: 1,
+    };
+
+    await client.createTranslationProject('acme', 'site1', '123', project);
+
+    expect(legacyMethods.createSource).toHaveBeenCalledWith(
+      'acme',
+      'site1',
+      '.da/translation/active/123.json',
+      JSON.stringify(project),
+      'application/json',
+      { createOnly: true },
+    );
+    expect(aemMethods.createSource).not.toHaveBeenCalled();
+    expect(isHlx6Mock).not.toHaveBeenCalled();
+  });
+
+  it('lists translation project IDs from the legacy backend, newest first', async () => {
+    legacyMethods.listSources.mockResolvedValueOnce([
+      { path: '/acme/site1/.da/translation/active/100.json', lastModified: 5 },
+      { path: '/acme/site1/.da/translation/active/notes', lastModified: 6 },
+      { path: '/acme/site1/.da/translation/active/300.json', lastModified: 7 },
+    ]);
+
+    const result = await client.listTranslationProjects('acme', 'site1', false);
+
+    expect(result).toEqual([{ id: '300', lastModified: 7 }, { id: '100', lastModified: 5 }]);
+    expect(legacyMethods.listSources).toHaveBeenCalledWith('acme', 'site1', '.da/translation/active');
+    expect(isHlx6Mock).not.toHaveBeenCalled();
+  });
+
+  it('returns no projects when the translation folder does not exist', async () => {
+    legacyMethods.listSources.mockRejectedValueOnce({ status: 404, message: 'Not Found' });
+    expect(await client.listTranslationProjects('acme', 'site1', true)).toEqual([]);
+    expect(legacyMethods.listSources).toHaveBeenCalledWith('acme', 'site1', '.da/translation/archive');
+
+    legacyMethods.listSources.mockRejectedValueOnce({ status: 403, message: 'Forbidden' });
+    await expect(client.listTranslationProjects('acme', 'site1', false)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('reads a translation project from the legacy backend and parses text responses', async () => {
+    legacyMethods.getSource.mockResolvedValueOnce({ title: 'json' });
+    expect(await client.getTranslationProject('acme', 'site1', '123', false)).toEqual({ title: 'json' });
+    expect(legacyMethods.getSource).toHaveBeenCalledWith('acme', 'site1', '.da/translation/active/123.json');
+
+    legacyMethods.getSource.mockResolvedValueOnce('{"title":"text"}');
+    expect(await client.getTranslationProject('acme', 'site1', '123', true)).toEqual({ title: 'text' });
+    expect(legacyMethods.getSource).toHaveBeenLastCalledWith('acme', 'site1', '.da/translation/archive/123.json');
+    expect(aemMethods.getSource).not.toHaveBeenCalled();
+  });
+
+  it('returns the site translate config when it exists', async () => {
+    legacyMethods.getTranslateConfig.mockResolvedValueOnce({ config: { data: [] } });
+
+    const result = await client.getTranslateConfig('acme', 'site1');
+
+    expect(result).toEqual({ scope: 'site', sheets: { config: { data: [] } } });
+    expect(legacyMethods.getTranslateConfig).toHaveBeenCalledTimes(1);
+    expect(legacyMethods.getTranslateConfig).toHaveBeenCalledWith('acme', 'site1');
+  });
+
+  it('falls back to the org translate config, then null', async () => {
+    const orgSheets = { languages: { data: [] } };
+    legacyMethods.getTranslateConfig.mockResolvedValueOnce(null).mockResolvedValueOnce(orgSheets);
+    expect(await client.getTranslateConfig('acme', 'site1')).toEqual({ scope: 'org', sheets: orgSheets });
+    expect(legacyMethods.getTranslateConfig).toHaveBeenLastCalledWith('acme');
+
+    legacyMethods.getTranslateConfig.mockResolvedValue(null);
+    expect(await client.getTranslateConfig('acme', 'site1')).toBeNull();
+  });
+
+  it('reads the user email from the IMS profile with the caller token', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ email: 'a@b.com' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await client.getUserEmail()).toBe('a@b.com');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://ims.test/profile');
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer token');
+  });
+
+  it.each([
+    ['a non-OK response', () => Promise.resolve(new Response('no', { status: 401 }))],
+    ['a profile without an email', () => Promise.resolve(new Response('{}', { status: 200 }))],
+    ['a network error', () => Promise.reject(new Error('offline'))],
+  ])('returns undefined for %s', async (_label, impl) => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(impl));
+    expect(await client.getUserEmail()).toBeUndefined();
   });
 });

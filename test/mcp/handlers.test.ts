@@ -19,6 +19,10 @@ import {
   handleUnpreviewContent,
   handlePublishContent,
   handleUnpublishContent,
+  handleCreateTranslationProject,
+  handleListTranslationProjects,
+  handleGetTranslationProject,
+  handleGetTranslateConfig,
 } from '../../src/mcp/handlers';
 
 // Mock the DA Admin Client
@@ -796,5 +800,322 @@ describe('Handler path normalization', () => {
       expect(result.isError).toBe(true);
       expect(mockClient.uploadMedia).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('handleCreateTranslationProject', () => {
+  let mockClient: any;
+  const sheets = {
+    config: { data: [{ key: 'translation.service.name', value: 'Google' }] },
+    languages: {
+      data: [
+        {
+          name: 'German', code: 'de', location: '/de', actions: 'Translate',
+        },
+        {
+          name: '', code: '', location: '', actions: '',
+        },
+      ],
+    },
+  };
+
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
+    mockClient = {
+      getTranslateConfig: vi.fn().mockResolvedValue({ scope: 'site', sheets }),
+      getUserEmail: vi.fn().mockResolvedValue('author@example.com'),
+      createTranslationProject: vi.fn().mockResolvedValue({ success: true }),
+    };
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('writes a loc app project and returns a link to its basics step', async () => {
+    const result = await handleCreateTranslationProject(mockClient, {
+      org: 'acme',
+      repo: 'site1',
+      title: 'Spring Launch!',
+      paths: ['en/products.html', '/en/products', 'https://main--site1--acme.aem.page/en/about', '/', ' '],
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(mockClient.createTranslationProject).toHaveBeenCalledWith('acme', 'site1', '1700000000000', {
+      org: 'acme',
+      site: 'site1',
+      title: 'spring-launch-',
+      view: 'basics',
+      urls: [{ suppliedPath: '/en/products' }, { suppliedPath: '/en/about' }, { suppliedPath: '/' }],
+      modifiedDate: 1700000000000,
+      createdBy: 'author@example.com',
+      modifiedBy: 'author@example.com',
+    });
+
+    const body = JSON.parse(result.content[0].text);
+    expect(body.locUrl).toBe('https://da.live/apps/loc#/basics/acme/site1/.da/translation/active/1700000000000');
+    expect(body.projectPath).toBe('/acme/site1/.da/translation/active/1700000000000.json');
+    expect(body.configScope).toBe('site');
+    expect(body.translationService).toBe('Google');
+    expect(body.availableLanguages).toEqual([
+      {
+        name: 'German', code: 'de', location: '/de', actions: 'Translate',
+      },
+    ]);
+  });
+
+  it('omits createdBy and explains the default config when lookups come back empty', async () => {
+    mockClient.getUserEmail.mockResolvedValue(undefined);
+    mockClient.getTranslateConfig.mockResolvedValue(null);
+
+    const result = await handleCreateTranslationProject(mockClient, {
+      org: 'acme', repo: 'site1', title: 'launch', paths: ['/en/a'],
+    });
+
+    const project = mockClient.createTranslationProject.mock.calls[0][3];
+    expect(project).not.toHaveProperty('createdBy');
+    expect(project).not.toHaveProperty('modifiedBy');
+    const body = JSON.parse(result.content[0].text);
+    expect(body.configScope).toBe('default');
+    expect(body.availableLanguages).toBeUndefined();
+    expect(body.notes.join(' ')).toMatch(/default Google Translate config/);
+    expect(body.notes.join(' ')).toMatch(/View all/);
+  });
+
+  it('preserves directory and JSON paths while removing only HTML suffixes', async () => {
+    const result = await handleCreateTranslationProject(mockClient, {
+      org: 'acme',
+      repo: 'site1',
+      title: 'launch',
+      paths: [
+        ' /en/products/ ',
+        'https://main--site1--acme.aem.page/en/about/?query=1#heading',
+        '/en/placeholders.json',
+        'https://main--site1--acme.aem.page/en/data.json',
+        '/en/release.v2.html',
+        '/en/release.v2',
+        '///',
+      ],
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.content[0].text).urls).toEqual([
+      { suppliedPath: '/en/products/' },
+      { suppliedPath: '/en/about/' },
+      { suppliedPath: '/en/placeholders.json' },
+      { suppliedPath: '/en/data.json' },
+      { suppliedPath: '/en/release.v2' },
+      { suppliedPath: '/' },
+    ]);
+  });
+
+  it('retries timestamp collisions with new numeric IDs and returns the saved ID', async () => {
+    mockClient.createTranslationProject
+      .mockRejectedValueOnce({ status: 412, message: 'Precondition Failed', backend: 'da-admin' })
+      .mockRejectedValueOnce({ status: 412, message: 'Precondition Failed', backend: 'da-admin' });
+
+    const result = await handleCreateTranslationProject(mockClient, {
+      org: 'acme', repo: 'site1', title: 'launch', paths: ['/en/a'],
+    });
+
+    expect(result.isError).toBeUndefined();
+    const ids = mockClient.createTranslationProject.mock.calls.map((call: unknown[]) => call[2]);
+    expect(ids).toEqual([
+      '1700000000000', '1700000000001', '1700000000002',
+    ]);
+    const body = JSON.parse(result.content[0].text);
+    expect(body.projectPath).toBe('/acme/site1/.da/translation/active/1700000000002.json');
+    expect(body.locUrl).toBe('https://da.live/apps/loc#/basics/acme/site1/.da/translation/active/1700000000002');
+  });
+
+  it('reports the backend error after exhausting collision retries', async () => {
+    mockClient.createTranslationProject.mockRejectedValue({
+      status: 412, message: 'Precondition Failed', backend: 'da-admin',
+    });
+
+    const result = await handleCreateTranslationProject(mockClient, {
+      org: 'acme', repo: 'site1', title: 'launch', paths: ['/en/a'],
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe('DA Admin API Error (412): Precondition Failed');
+    expect(mockClient.createTranslationProject).toHaveBeenCalledTimes(5);
+  });
+
+  it.each([
+    [{ title: '!!!', paths: ['/a'] }, /title/],
+    [{ title: 'ok', paths: ['  '] }, /page path/],
+  ])('rejects invalid input %#', async (input, message) => {
+    const result = await handleCreateTranslationProject(mockClient, { org: 'acme', repo: 'site1', ...input });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(message);
+    expect(mockClient.createTranslationProject).not.toHaveBeenCalled();
+  });
+
+  it('formats backend errors from the project write', async () => {
+    mockClient.createTranslationProject.mockRejectedValue({ status: 403, message: 'Forbidden', backend: 'da-admin' });
+
+    const result = await handleCreateTranslationProject(mockClient, {
+      org: 'acme', repo: 'site1', title: 'launch', paths: ['/en/a'],
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe('DA Admin API Error (403): Forbidden');
+    expect(mockClient.createTranslationProject).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('translation status handlers', () => {
+  let mockClient: any;
+  const project = {
+    title: 'spring-launch',
+    view: 'dashboard',
+    createdBy: 'author@example.com',
+    modifiedBy: 'editor@example.com',
+    urls: [{ suppliedPath: '/en/a', sourceContent: '<main></main>' }, { suppliedPath: '/en/b', status: 'error', error: 'Not found' }],
+    langs: [
+      {
+        name: 'German',
+        code: 'de',
+        action: 'translate',
+        translation: { status: 'complete', translated: 2, workflowTasks: ['x'] },
+        rollout: { status: 'ready', ready: 2 },
+        locales: [{ code: 'de-ch' }, { code: 'de-at' }],
+      },
+      {
+        name: 'French', code: 'fr', action: 'translate', translation: { status: 'created', translated: 0 },
+      },
+      { name: 'Spanish', code: 'es', action: 'copy' },
+    ],
+  };
+
+  beforeEach(() => {
+    mockClient = {
+      listTranslationProjects: vi.fn().mockResolvedValue([
+        { id: '1700000000000', lastModified: 1700000001000 },
+        { id: '1600000000000', lastModified: 1600000001000 },
+        { id: '1500000000000' },
+      ]),
+      getTranslationProject: vi.fn().mockImplementation(async (_org, _repo, id) => {
+        if (id === '1600000000000') throw Object.assign(new Error('Not Found'), { status: 404, backend: 'da-admin' });
+        return project;
+      }),
+      getTranslateConfig: vi.fn(),
+    };
+  });
+
+  it('lists projects with loc dashboard statuses and per-project errors', async () => {
+    const result = await handleListTranslationProjects(mockClient, { org: 'acme', repo: 'site1', limit: 2 });
+
+    expect(result.isError).toBeUndefined();
+    expect(mockClient.listTranslationProjects).toHaveBeenCalledWith('acme', 'site1', false);
+    expect(mockClient.getTranslationProject).toHaveBeenCalledTimes(2);
+    const body = JSON.parse(result.content[0].text);
+    expect(body).toMatchObject({ archived: false, total: 3, returned: 2 });
+    expect(body.projects[0]).toEqual({
+      id: '1700000000000',
+      createdOn: '2023-11-14T22:13:20.000Z',
+      lastModified: '2023-11-14T22:13:21.000Z',
+      title: 'spring-launch',
+      createdBy: 'author@example.com',
+      translateStatus: 'in progress',
+      rolloutStatus: 'in progress',
+      languages: ['de', 'fr', 'es'],
+      urlCount: 2,
+      locUrl: 'https://da.live/apps/loc#/dashboard/acme/site1/.da/translation/active/1700000000000',
+    });
+    expect(body.projects[1]).toMatchObject({ id: '1600000000000', error: 'DA Admin API Error (404): Not Found' });
+  });
+
+  it('includes page paths when includeUrls is set', async () => {
+    const result = await handleListTranslationProjects(mockClient, {
+      org: 'acme', repo: 'site1', limit: 1, includeUrls: true,
+    });
+    const body = JSON.parse(result.content[0].text);
+    expect(body.projects[0]).toMatchObject({ urlCount: 2, urls: ['/en/a', '/en/b'] });
+    expect(result.content[0].text).not.toContain('sourceContent');
+  });
+
+  it('returns a list error when the folder cannot be read', async () => {
+    mockClient.listTranslationProjects.mockRejectedValue({ status: 403, message: 'Forbidden', backend: 'da-admin' });
+    const result = await handleListTranslationProjects(mockClient, { org: 'acme', repo: 'site1', archived: true });
+    expect(result.isError).toBe(true);
+    expect(mockClient.listTranslationProjects).toHaveBeenCalledWith('acme', 'site1', true);
+  });
+
+  it('returns per-language progress without loc app internals', async () => {
+    const result = await handleGetTranslationProject(mockClient, { org: 'acme', repo: 'site1', id: '1700000000000' });
+
+    expect(mockClient.getTranslationProject).toHaveBeenCalledWith('acme', 'site1', '1700000000000', false);
+    const body = JSON.parse(result.content[0].text);
+    expect(body).toMatchObject({
+      id: '1700000000000',
+      archived: false,
+      step: 'dashboard',
+      translateStatus: 'in progress',
+      rolloutStatus: 'in progress',
+      urlCount: 2,
+      urls: [{ path: '/en/a' }, { path: '/en/b', status: 'error', error: 'Not found' }],
+    });
+    expect(body.languages[0]).toEqual({
+      name: 'German',
+      code: 'de',
+      action: 'translate',
+      translation: { status: 'complete', translated: 2 },
+      rollout: { status: 'ready', ready: 2 },
+      locales: ['de-ch', 'de-at'],
+    });
+    expect(body.languages[2]).toEqual({ name: 'Spanish', code: 'es', action: 'copy' });
+    expect(result.content[0].text).not.toContain('sourceContent');
+  });
+
+  it.each([
+    ['https://da.live/apps/loc#/dashboard/acme/site1/.da/translation/archive/1700000000000', true],
+    ['/acme/site1/.da/translation/active/1700000000000.json', false],
+  ])('reads the project ID and folder from %s', async (id, archived) => {
+    await handleGetTranslationProject(mockClient, {
+      org: 'acme', repo: 'site1', id, archived: !archived,
+    });
+    expect(mockClient.getTranslationProject).toHaveBeenCalledWith('acme', 'site1', '1700000000000', archived);
+  });
+
+  it('rejects an ID with no project number', async () => {
+    const result = await handleGetTranslationProject(mockClient, { org: 'acme', repo: 'site1', id: 'spring-launch' });
+    expect(result.isError).toBe(true);
+    expect(mockClient.getTranslationProject).not.toHaveBeenCalled();
+  });
+
+  it('returns the translate config with secret-looking values redacted', async () => {
+    mockClient.getTranslateConfig.mockResolvedValue({
+      scope: 'org',
+      sheets: {
+        config: {
+          data: [
+            { key: 'translation.service.name', value: 'GLaaS' },
+            { key: 'translation.service.prod.apiKey', value: 'abc' },
+            { key: '', value: 'ignored' },
+          ],
+        },
+        languages: { data: [{ name: 'German', code: 'de', actions: 'Translate' }] },
+      },
+    });
+
+    const body = JSON.parse((await handleGetTranslateConfig(mockClient, { org: 'acme', repo: 'site1' })).content[0].text);
+
+    expect(body).toEqual({
+      scope: 'org',
+      configPath: '/acme/.da/translate.json',
+      translationService: 'GLaaS',
+      languages: [{ name: 'German', code: 'de', actions: 'Translate' }],
+      settings: { 'translation.service.name': 'GLaaS', 'translation.service.prod.apiKey': '[redacted]' },
+    });
+  });
+
+  it('explains the default config when no translate.json exists', async () => {
+    mockClient.getTranslateConfig.mockResolvedValue(null);
+    const body = JSON.parse((await handleGetTranslateConfig(mockClient, { org: 'acme', repo: 'site1' })).content[0].text);
+    expect(body.scope).toBe('default');
+    expect(body.notes[0]).toContain('Google Translate');
   });
 });

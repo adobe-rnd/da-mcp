@@ -84,6 +84,50 @@ export interface DAAPIError {
   backend?: 'da-admin' | 'aem-admin';
 }
 
+/** A da-nx loc app project file, stored at /{org}/{site}/.da/translation/active/{id}.json. */
+export interface DATranslationProject {
+  org: string;
+  site: string;
+  title: string;
+  view: string;
+  urls: { suppliedPath: string }[];
+  modifiedDate: number;
+  createdBy?: string;
+  modifiedBy?: string;
+}
+
+/** A project file entry from the loc app's active or archive folder. */
+export interface DATranslationProjectEntry {
+  id: string;
+  lastModified?: number;
+}
+
+export interface DATranslateConfig {
+  scope: 'site' | 'org';
+  sheets: Record<string, any>;
+}
+
+/**
+ * Translation helpers. These always use the legacy admin.da.live backend because the
+ * da-nx loc app reads and writes its project files and translate.json there directly.
+ */
+export interface ITranslationClient {
+  getTranslateConfig(org: string, repo: string): Promise<DATranslateConfig | null>;
+  createTranslationProject(
+    org: string,
+    repo: string,
+    id: string,
+    project: DATranslationProject,
+  ): Promise<DAOperationResponse>;
+  getUserEmail(): Promise<string | undefined>;
+  listTranslationProjects(
+    org: string,
+    repo: string,
+    archived: boolean,
+  ): Promise<DATranslationProjectEntry[]>;
+  getTranslationProject(org: string, repo: string, id: string, archived: boolean): Promise<any>;
+}
+
 export interface IAdminClient {
   listSources(org: string, repo: string, path?: string): Promise<DAListSourcesResponse>;
   getSource(org: string, repo: string, path: string): Promise<DASourceContent>;

@@ -6,7 +6,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { IAdminClient } from '../da-admin/types';
+import { IAdminClient, ITranslationClient } from '../da-admin/types';
 import {
   handleListSources,
   handleGetSource,
@@ -25,6 +25,10 @@ import {
   handleUnpreviewContent,
   handlePublishContent,
   handleUnpublishContent,
+  handleCreateTranslationProject,
+  handleListTranslationProjects,
+  handleGetTranslationProject,
+  handleGetTranslateConfig,
 } from './handlers';
 
 /**
@@ -35,9 +39,16 @@ const INSTRUCTIONS = 'This server manages content on Experience Workspace / Docu
   + 'Use da_list_sources to browse folders and files, da_get_source to read a page or file\'s content, '
   + 'and da_create_source / da_update_source to create or edit pages. '
   + 'Paths are relative to the site root; a leading slash is optional and stripped automatically, '
-  + 'and a path with no file extension is treated as an HTML page and given a .html extension automatically.';
+  + 'and a path with no file extension is treated as an HTML page and given a .html extension automatically. '
+  + 'To translate pages, use da_create_translation_project to start a draft project, then give the user the returned locUrl '
+  + 'so they can pick languages and send it from the translation app. '
+  + 'Use da_get_translate_config to see a site\'s translation languages and service, '
+  + 'da_list_translation_projects to find projects, and da_get_translation_project to check a project\'s progress.';
 
-export function createServer(client: IAdminClient, version: string): McpServer {
+export function createServer(
+  client: IAdminClient & ITranslationClient,
+  version: string,
+): McpServer {
   const server = new McpServer({ name: 'da-live-admin', version }, { instructions: INSTRUCTIONS });
 
   server.registerTool('da_list_sources', {
@@ -257,6 +268,58 @@ export function createServer(client: IAdminClient, version: string): McpServer {
     }),
     annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: true },
   }, (args) => handleUnpublishContent(client, args) as Promise<CallToolResult>);
+
+  server.registerTool('da_create_translation_project', {
+    description: 'Start a translation project for one or more pages of a site. Creates a draft project in the '
+      + 'Experience Workspace translation (loc) app and returns locUrl, a link where the user reviews the pages, '
+      + 'picks target languages, and sends the project to the translation service. This tool does not send '
+      + 'anything for translation itself. The response also lists the languages configured for the site.',
+    inputSchema: z.object({
+      org: z.string().describe('Organization name'),
+      repo: z.string().describe('Site / Repository name'),
+      title: z.string().describe('Project title. Non-alphanumeric characters become "-" and it is lowercased (e.g., "Spring launch" becomes "spring-launch").'),
+      paths: z.array(z.string()).min(1).describe('Pages to translate, as site paths (e.g., "/en/products/index") or AEM page URLs from this site. Only the .html suffix is removed; trailing slashes and .json extensions are preserved.'),
+    }),
+    annotations: { readOnlyHint: false, idempotentHint: false },
+  }, (args) => handleCreateTranslationProject(client, args) as Promise<CallToolResult>);
+
+  server.registerTool('da_list_translation_projects', {
+    description: 'List translation projects for a site from the Experience Workspace translation (loc) app, newest first. '
+      + 'Each project includes its title, creator, languages, overall translation and rollout status '
+      + '("not started", "in progress", "complete", or "cancelled"; null when no language needs that step), and locUrl.',
+    inputSchema: z.object({
+      org: z.string().describe('Organization name'),
+      repo: z.string().describe('Site / Repository name'),
+      archived: z.boolean().optional().describe('List archived projects instead of active ones. Defaults to false.'),
+      limit: z.number().int().min(1).max(50)
+        .optional()
+        .describe('Maximum number of projects to return (1-50). Defaults to 20.'),
+      includeUrls: z.boolean().optional().describe('Also return each project\'s page paths as urls. Use it to find which projects contain a page. Defaults to false.'),
+    }),
+    annotations: { readOnlyHint: true },
+  }, (args) => handleListTranslationProjects(client, args) as Promise<CallToolResult>);
+
+  server.registerTool('da_get_translation_project', {
+    description: 'Get the progress of one translation project: its pages, and for each language the translation status '
+      + '(and how many pages are translated), rollout status, and target locales. Also returns locUrl to open it in the translation app.',
+    inputSchema: z.object({
+      org: z.string().describe('Organization name'),
+      repo: z.string().describe('Site / Repository name'),
+      id: z.string().describe('Project ID (e.g., "1700000000000"), project path, or locUrl, as returned by da_list_translation_projects or da_create_translation_project'),
+      archived: z.boolean().optional().describe('Set to true for an archived project. Ignored when id is a path or URL that already names the folder.'),
+    }),
+    annotations: { readOnlyHint: true },
+  }, (args) => handleGetTranslationProject(client, args) as Promise<CallToolResult>);
+
+  server.registerTool('da_get_translate_config', {
+    description: 'Get the translation config (translate.json) the translation app uses for a site: whether it comes from the site or the org, '
+      + 'the translation service, the target languages with their locales and actions, and other settings. Secret-looking values are redacted.',
+    inputSchema: z.object({
+      org: z.string().describe('Organization name'),
+      repo: z.string().describe('Site / Repository name'),
+    }),
+    annotations: { readOnlyHint: true },
+  }, (args) => handleGetTranslateConfig(client, args) as Promise<CallToolResult>);
 
   return server;
 }

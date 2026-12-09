@@ -14,7 +14,12 @@ import {
   DAMediaContent,
   DAMediaReference,
   DAOperationResponse,
+  DATranslateConfig,
+  DATranslationProject,
+  DATranslationProjectEntry,
+  DAAPIError,
   IAdminClient,
+  ITranslationClient,
 } from '../da-admin/types';
 import { isHlx6 } from './detect';
 import { buildDaUrl } from '../utils/path';
@@ -26,10 +31,18 @@ export interface AdminClientOptions {
   timeout?: number;
   hlxAdminBaseUrl?: string;
   aemApiBaseUrl?: string;
+  imsProfileUrl?: string;
 }
 
-export class AdminClient implements IAdminClient {
+const DEFAULT_IMS_PROFILE_URL = 'https://ims-na1.adobelogin.com/ims/profile/v1';
+const IMS_PROFILE_TIMEOUT_MS = 5000;
+
+export class AdminClient implements IAdminClient, ITranslationClient {
   private legacy: DAAdminClient;
+
+  private apiToken: string;
+
+  private imsProfileUrl: string;
 
   private aem: AemAdminClient;
 
@@ -50,6 +63,8 @@ export class AdminClient implements IAdminClient {
     });
     this.kv = options.kv;
     this.hlxAdminBaseUrl = options.hlxAdminBaseUrl;
+    this.apiToken = options.apiToken;
+    this.imsProfileUrl = options.imsProfileUrl || DEFAULT_IMS_PROFILE_URL;
   }
 
   /**
@@ -260,5 +275,71 @@ export class AdminClient implements IAdminClient {
   async unpublishContent(org: string, repo: string, path: string): Promise<DAOperationResponse> {
     const { client } = await this.resolveClient(org, repo);
     return client.unpublishContent(org, repo, path);
+  }
+
+  async getTranslateConfig(org: string, repo: string): Promise<DATranslateConfig | null> {
+    const siteSheets = await this.legacy.getTranslateConfig(org, repo);
+    if (siteSheets) return { scope: 'site', sheets: siteSheets };
+    const orgSheets = await this.legacy.getTranslateConfig(org);
+    if (orgSheets) return { scope: 'org', sheets: orgSheets };
+    return null;
+  }
+
+  async createTranslationProject(
+    org: string,
+    repo: string,
+    id: string,
+    project: DATranslationProject,
+  ): Promise<DAOperationResponse> {
+    const path = `.da/translation/active/${id}.json`;
+    return this.legacy.createSource(org, repo, path, JSON.stringify(project), 'application/json', { createOnly: true });
+  }
+
+  async listTranslationProjects(
+    org: string,
+    repo: string,
+    archived: boolean,
+  ): Promise<DATranslationProjectEntry[]> {
+    const folder = `.da/translation/${archived ? 'archive' : 'active'}`;
+    let items: unknown;
+    try {
+      items = await this.legacy.listSources(org, repo, folder);
+    } catch (error) {
+      if ((error as DAAPIError)?.status === 404) return [];
+      throw error;
+    }
+    if (!Array.isArray(items)) return [];
+    return items
+      .filter((item) => typeof item?.path === 'string' && item.path.endsWith('.json'))
+      .map((item) => ({
+        id: item.path.split('/').pop().replace(/\.json$/, ''),
+        lastModified: item.lastModified,
+      }))
+      .sort((a, b) => Number(b.id) - Number(a.id));
+  }
+
+  async getTranslationProject(
+    org: string,
+    repo: string,
+    id: string,
+    archived: boolean,
+  ): Promise<any> {
+    const path = `.da/translation/${archived ? 'archive' : 'active'}/${id}.json`;
+    const project: unknown = await this.legacy.getSource(org, repo, path);
+    return typeof project === 'string' ? JSON.parse(project) : project;
+  }
+
+  async getUserEmail(): Promise<string | undefined> {
+    try {
+      const response = await fetch(this.imsProfileUrl, {
+        headers: { Authorization: `Bearer ${this.apiToken}` },
+        signal: AbortSignal.timeout(IMS_PROFILE_TIMEOUT_MS),
+      });
+      if (!response.ok) return undefined;
+      const profile = await response.json() as { email?: unknown };
+      return typeof profile.email === 'string' && profile.email ? profile.email : undefined;
+    } catch {
+      return undefined;
+    }
   }
 }

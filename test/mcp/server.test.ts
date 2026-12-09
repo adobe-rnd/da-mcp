@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { createServer } from '../../src/mcp/server';
-import { IAdminClient } from '../../src/da-admin/types';
+import { IAdminClient, ITranslationClient } from '../../src/da-admin/types';
 
 describe('createServer preview/publish tool registration', () => {
-  const client = {} as unknown as IAdminClient;
+  const client = {} as unknown as IAdminClient & ITranslationClient;
   const server = createServer(client, '1.0.0');
   // _registeredTools is private on McpServer; there's no public API to list
   // registered tools without a connected transport, so we reach in directly
@@ -56,5 +56,16 @@ describe('createServer preview/publish tool registration', () => {
       destructiveHint: true,
       idempotentHint: true,
     });
+  });
+
+  it('registers da_create_translation_project as a non-read-only tool', () => {
+    const tool = registeredTools.da_create_translation_project;
+    expect(tool).toBeDefined();
+    expect(Object.keys(tool.inputSchema.shape)).toEqual(['org', 'repo', 'title', 'paths']);
+    expect(tool.annotations).toEqual({ readOnlyHint: false, idempotentHint: false });
+    expect(tool.description).toContain('locUrl');
+    expect(tool.inputSchema.safeParse({
+      org: 'acme', repo: 'site1', title: 't', paths: [],
+    }).success).toBe(false);
   });
 });

@@ -350,6 +350,23 @@ export class DAAdminClient implements IAdminClient {
   }
 
   /**
+   * Fetches the loc app's translate.json sheets for a site, or for the org when
+   * `repo` is omitted. Returns null when the file doesn't exist or can't be read,
+   * matching the da-nx loc app, which falls back on any failure.
+   */
+  async getTranslateConfig(org: string, repo?: string): Promise<Record<string, any> | null> {
+    const endpoint = repo
+      ? `/source/${org}/${repo}/.da/translate.json`
+      : `/source/${org}/.da/translate.json`;
+    try {
+      const raw = await this.request<Record<string, any>>(endpoint, { quiet404: true });
+      return raw && typeof raw === 'object' && Object.keys(raw).length ? raw : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Create a snapshot version of the current file state.
    * See https://docs.da.live/developers/api/version
    */

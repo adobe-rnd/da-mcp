@@ -6,7 +6,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { IAdminClient } from '../da-admin/types';
+import { IAdminClient, ITranslationClient } from '../da-admin/types';
 import {
   handleListSources,
   handleGetSource,
@@ -25,6 +25,7 @@ import {
   handleUnpreviewContent,
   handlePublishContent,
   handleUnpublishContent,
+  handleCreateTranslationProject,
 } from './handlers';
 
 /**
@@ -35,9 +36,14 @@ const INSTRUCTIONS = 'This server manages content on Experience Workspace / Docu
   + 'Use da_list_sources to browse folders and files, da_get_source to read a page or file\'s content, '
   + 'and da_create_source / da_update_source to create or edit pages. '
   + 'Paths are relative to the site root; a leading slash is optional and stripped automatically, '
-  + 'and a path with no file extension is treated as an HTML page and given a .html extension automatically.';
+  + 'and a path with no file extension is treated as an HTML page and given a .html extension automatically. '
+  + 'To translate pages, use da_create_translation_project to start a draft project, then give the user the returned locUrl '
+  + 'so they can pick languages and send it from the translation app.';
 
-export function createServer(client: IAdminClient, version: string): McpServer {
+export function createServer(
+  client: IAdminClient & ITranslationClient,
+  version: string,
+): McpServer {
   const server = new McpServer({ name: 'da-live-admin', version }, { instructions: INSTRUCTIONS });
 
   server.registerTool('da_list_sources', {
@@ -257,6 +263,20 @@ export function createServer(client: IAdminClient, version: string): McpServer {
     }),
     annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: true },
   }, (args) => handleUnpublishContent(client, args) as Promise<CallToolResult>);
+
+  server.registerTool('da_create_translation_project', {
+    description: 'Start a translation project for one or more pages of a site. Creates a draft project in the '
+      + 'Experience Workspace translation (loc) app and returns locUrl, a link where the user reviews the pages, '
+      + 'picks target languages, and sends the project to the translation service. This tool does not send '
+      + 'anything for translation itself. The response also lists the languages configured for the site.',
+    inputSchema: z.object({
+      org: z.string().describe('Organization name'),
+      repo: z.string().describe('Site / Repository name'),
+      title: z.string().describe('Project title. Non-alphanumeric characters become "-" and it is lowercased (e.g., "Spring launch" becomes "spring-launch").'),
+      paths: z.array(z.string()).min(1).describe('Pages to translate, as site paths (e.g., "/en/products/index") or AEM page URLs from this site. File extensions are dropped.'),
+    }),
+    annotations: { readOnlyHint: false, idempotentHint: false },
+  }, (args) => handleCreateTranslationProject(client, args) as Promise<CallToolResult>);
 
   return server;
 }

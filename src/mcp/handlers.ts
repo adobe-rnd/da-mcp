@@ -3,7 +3,7 @@
  * Business logic for each MCP tool
  */
 
-import { DAAPIError, IAdminClient } from '../da-admin/types';
+import { DAAPIError, IAdminClient, ITranslationClient } from '../da-admin/types';
 import { normalizePath, normalizePagePath, stripFileExtension } from '../utils/path';
 
 /**
@@ -791,6 +791,111 @@ export async function handleUnpublishContent(
         {
           type: 'text',
           text: JSON.stringify(response, null, 2),
+        },
+      ],
+    };
+  } catch (error) {
+    return {
+      content: [
+        {
+          type: 'text',
+          text: formatError(error),
+        },
+      ],
+      isError: true,
+    };
+  }
+}
+
+const LOC_APP_URL = 'https://da.live/apps/loc';
+
+function toSuppliedPath(path: string): string {
+  let pathname = path.trim();
+  if (/^https?:\/\//i.test(pathname)) pathname = new URL(pathname).pathname;
+  const normalized = normalizePath(pathname)!;
+  return normalized ? `/${stripFileExtension(normalized)}` : '/';
+}
+
+function formatLanguages(sheets: Record<string, any> | undefined) {
+  const rows: any[] = sheets?.languages?.data ?? [];
+  return rows
+    .filter((row) => row?.name && String(row.name).trim())
+    .map((row) => ({
+      name: row.name,
+      code: row.code,
+      location: row.location,
+      actions: row.actions,
+      locales: row.locales || undefined,
+    }));
+}
+
+function getConfigValue(sheets: Record<string, any> | undefined, key: string) {
+  const rows: any[] = sheets?.config?.data ?? [];
+  return rows.find((row) => row?.key === key)?.value || undefined;
+}
+
+/**
+ * Handler for da_create_translation_project tool.
+ * Writes a draft project in the da-nx loc app format and returns a link to open it there.
+ */
+export async function handleCreateTranslationProject(
+  client: ITranslationClient,
+  args: { org: string; repo: string; title: string; paths: string[] },
+) {
+  try {
+    const title = args.title.trim().replaceAll(/[^a-zA-Z0-9]/g, '-').toLowerCase();
+    if (!title.replaceAll('-', '')) throw new Error('A project title with at least one letter or number is required.');
+
+    const suppliedPaths = [...new Set(args.paths.filter((p) => p?.trim()).map(toSuppliedPath))];
+    if (!suppliedPaths.length) throw new Error('At least one page path is required.');
+
+    const [config, email] = await Promise.all([
+      client.getTranslateConfig(args.org, args.repo),
+      client.getUserEmail(),
+    ]);
+
+    const id = String(Date.now());
+    const project = {
+      org: args.org,
+      site: args.repo,
+      title,
+      view: 'basics',
+      urls: suppliedPaths.map((suppliedPath) => ({ suppliedPath })),
+      modifiedDate: Number(id),
+      ...(email ? { createdBy: email, modifiedBy: email } : {}),
+    };
+
+    await client.createTranslationProject(args.org, args.repo, id, project);
+
+    const projectPath = `/${args.org}/${args.repo}/.da/translation/active/${id}`;
+    const notes = [
+      'The project is a draft. Open locUrl to review the pages, pick languages, and send it for translation.',
+    ];
+    if (!config) {
+      notes.push('No translate.json was found for this site or org, so the loc app will use its default Google Translate config.');
+    }
+    if (!email) {
+      notes.push('Could not read the user\'s email, so createdBy is not set. Turn on "View all" in the loc dashboard to see this project.');
+    }
+
+    const result = {
+      success: true,
+      projectPath: `${projectPath}.json`,
+      locUrl: `${LOC_APP_URL}#/basics${projectPath}`,
+      title,
+      urls: project.urls,
+      createdBy: email,
+      configScope: config?.scope ?? 'default',
+      translationService: getConfigValue(config?.sheets, 'translation.service.name'),
+      availableLanguages: config ? formatLanguages(config.sheets) : undefined,
+      notes,
+    };
+
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(result, null, 2),
         },
       ],
     };

@@ -16,6 +16,8 @@ import {
   DAOperationResponse,
   DATranslateConfig,
   DATranslationProject,
+  DATranslationProjectEntry,
+  DAAPIError,
   IAdminClient,
   ITranslationClient,
 } from '../da-admin/types';
@@ -291,6 +293,40 @@ export class AdminClient implements IAdminClient, ITranslationClient {
   ): Promise<DAOperationResponse> {
     const path = `.da/translation/active/${id}.json`;
     return this.legacy.createSource(org, repo, path, JSON.stringify(project), 'application/json');
+  }
+
+  async listTranslationProjects(
+    org: string,
+    repo: string,
+    archived: boolean,
+  ): Promise<DATranslationProjectEntry[]> {
+    const folder = `.da/translation/${archived ? 'archive' : 'active'}`;
+    let items: unknown;
+    try {
+      items = await this.legacy.listSources(org, repo, folder);
+    } catch (error) {
+      if ((error as DAAPIError)?.status === 404) return [];
+      throw error;
+    }
+    if (!Array.isArray(items)) return [];
+    return items
+      .filter((item) => typeof item?.path === 'string' && item.path.endsWith('.json'))
+      .map((item) => ({
+        id: item.path.split('/').pop().replace(/\.json$/, ''),
+        lastModified: item.lastModified,
+      }))
+      .sort((a, b) => Number(b.id) - Number(a.id));
+  }
+
+  async getTranslationProject(
+    org: string,
+    repo: string,
+    id: string,
+    archived: boolean,
+  ): Promise<any> {
+    const path = `.da/translation/${archived ? 'archive' : 'active'}/${id}.json`;
+    const project: unknown = await this.legacy.getSource(org, repo, path);
+    return typeof project === 'string' ? JSON.parse(project) : project;
   }
 
   async getUserEmail(): Promise<string | undefined> {

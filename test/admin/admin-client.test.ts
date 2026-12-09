@@ -292,6 +292,40 @@ describe('AdminClient translation methods', () => {
     expect(isHlx6Mock).not.toHaveBeenCalled();
   });
 
+  it('lists translation project IDs from the legacy backend, newest first', async () => {
+    legacyMethods.listSources.mockResolvedValueOnce([
+      { path: '/acme/site1/.da/translation/active/100.json', lastModified: 5 },
+      { path: '/acme/site1/.da/translation/active/notes', lastModified: 6 },
+      { path: '/acme/site1/.da/translation/active/300.json', lastModified: 7 },
+    ]);
+
+    const result = await client.listTranslationProjects('acme', 'site1', false);
+
+    expect(result).toEqual([{ id: '300', lastModified: 7 }, { id: '100', lastModified: 5 }]);
+    expect(legacyMethods.listSources).toHaveBeenCalledWith('acme', 'site1', '.da/translation/active');
+    expect(isHlx6Mock).not.toHaveBeenCalled();
+  });
+
+  it('returns no projects when the translation folder does not exist', async () => {
+    legacyMethods.listSources.mockRejectedValueOnce({ status: 404, message: 'Not Found' });
+    expect(await client.listTranslationProjects('acme', 'site1', true)).toEqual([]);
+    expect(legacyMethods.listSources).toHaveBeenCalledWith('acme', 'site1', '.da/translation/archive');
+
+    legacyMethods.listSources.mockRejectedValueOnce({ status: 403, message: 'Forbidden' });
+    await expect(client.listTranslationProjects('acme', 'site1', false)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('reads a translation project from the legacy backend and parses text responses', async () => {
+    legacyMethods.getSource.mockResolvedValueOnce({ title: 'json' });
+    expect(await client.getTranslationProject('acme', 'site1', '123', false)).toEqual({ title: 'json' });
+    expect(legacyMethods.getSource).toHaveBeenCalledWith('acme', 'site1', '.da/translation/active/123.json');
+
+    legacyMethods.getSource.mockResolvedValueOnce('{"title":"text"}');
+    expect(await client.getTranslationProject('acme', 'site1', '123', true)).toEqual({ title: 'text' });
+    expect(legacyMethods.getSource).toHaveBeenLastCalledWith('acme', 'site1', '.da/translation/archive/123.json');
+    expect(aemMethods.getSource).not.toHaveBeenCalled();
+  });
+
   it('returns the site translate config when it exists', async () => {
     legacyMethods.getTranslateConfig.mockResolvedValueOnce({ config: { data: [] } });
 

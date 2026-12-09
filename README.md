@@ -6,7 +6,7 @@ A remote Model Context Protocol (MCP) server for Document Authoring (DA). This s
 
 ## Features
 
-- **18 DA Admin Tools**: Complete set of tools for managing DA repositories, including preview/publish
+- **21 DA Admin Tools**: Complete set of tools for managing DA repositories, including preview/publish
 - **Remote Access**: Deployable on Cloudflare Workers with global edge distribution
 - **Streamable HTTP**: Modern MCP transport protocol for remote servers
 - **Token Pass-through**: Simple authentication by passing DA API tokens through Authorization header
@@ -27,7 +27,7 @@ A remote Model Context Protocol (MCP) server for Document Authoring (DA). This s
 │  DA MCP                 │
 │  ┌──────────────────┐   │
 │  │   MCP Server     │   │
-│  │   (18 Tools)     │   │
+│  │   (21 Tools)     │   │
 │  └──────────────────┘   │
 └───────────┬─────────────┘
             │ HTTPS + Token
@@ -79,6 +79,9 @@ src/
 | `da_publish_content` | Publish a document to live |
 | `da_unpublish_content` | Remove a document from live (unpublish) |
 | `da_create_translation_project` | Start a draft translation project for the loc app and return its link (`locUrl`); a user picks languages and sends it there |
+| `da_list_translation_projects` | List active or archived translation projects, newest first, with each project's translation and rollout status |
+| `da_get_translation_project` | Get one translation project's pages and per-language translation and rollout progress |
+| `da_get_translate_config` | Get a site's translation config (`translate.json`): service, languages, locales, and settings, with secrets redacted |
 
 `da_upload_media` accepts files up to 4.5 MiB. URL downloads are stopped when the
 actual byte count exceeds this limit, even without a trustworthy `Content-Length`.

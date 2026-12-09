@@ -911,3 +911,213 @@ export async function handleCreateTranslationProject(
     };
   }
 }
+
+const PROJECT_FETCH_CONCURRENCY = 5;
+const SECRET_CONFIG_KEY = /secret|token|password|credential|api[._-]?key/i;
+
+function jsonResult(result: unknown) {
+  return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+}
+
+function errorResult(error: unknown) {
+  return { content: [{ type: 'text', text: formatError(error) }], isError: true };
+}
+
+function toIsoDate(value: unknown): string | undefined {
+  const time = Number(value);
+  return Number.isFinite(time) && time > 0 ? new Date(time).toISOString() : undefined;
+}
+
+// Mirrors the da-nx loc dashboard's summary status (views/dashboard/project-cache.js).
+function getActionStatus(langs: any[], action: 'translation' | 'rollout'): string {
+  const counts: Record<string, number> = {};
+  langs.forEach((lang) => {
+    const status = lang?.[action]?.status || 'not started';
+    counts[status] = (counts[status] || 0) + 1;
+  });
+  const total = langs.length;
+  if (counts.complete === total) return 'complete';
+  if (counts['not started'] === total) return 'not started';
+  if ((counts.cancelled || 0) === total - (counts.waiting || 0)) return 'cancelled';
+  return 'in progress';
+}
+
+function getProjectStatuses(langs: any[] = []) {
+  const translateLangs = langs.filter((lang) => lang?.action === 'translate');
+  const rolloutLangs = langs.filter((lang) => lang?.locales);
+  return {
+    translateStatus: translateLangs.length ? getActionStatus(translateLangs, 'translation') : null,
+    rolloutStatus: rolloutLangs.length ? getActionStatus(rolloutLangs, 'rollout') : null,
+  };
+}
+
+function getLocUrl(org: string, repo: string, id: string, archived: boolean, view?: string) {
+  const folder = archived ? 'archive' : 'active';
+  return `${LOC_APP_URL}#/${view || 'dashboard'}/${org}/${repo}/.da/translation/${folder}/${id}`;
+}
+
+function parseProjectId(input: string): { id: string; archived?: boolean } {
+  const trimmed = input.trim();
+  const match = trimmed.match(/(\d+)(?:\.json)?\/?$/);
+  if (!match) throw new Error(`"${input}" is not a translation project ID. Use the numeric ID from da_list_translation_projects or the project's locUrl.`);
+  if (/\/translation\/archive\//.test(trimmed)) return { id: match[1], archived: true };
+  if (/\/translation\/active\//.test(trimmed)) return { id: match[1], archived: false };
+  return { id: match[1] };
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      // eslint-disable-next-line no-await-in-loop
+      results[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/**
+ * Handler for da_list_translation_projects tool.
+ * Lists loc app projects, newest first, with the same summary statuses as the loc dashboard.
+ */
+export async function handleListTranslationProjects(
+  client: ITranslationClient,
+  args: { org: string; repo: string; archived?: boolean; limit?: number },
+) {
+  try {
+    const archived = args.archived ?? false;
+    const limit = args.limit ?? 20;
+    const entries = await client.listTranslationProjects(args.org, args.repo, archived);
+    const page = entries.slice(0, limit);
+
+    const projects = await mapWithConcurrency(page, PROJECT_FETCH_CONCURRENCY, async (entry) => {
+      const base = {
+        id: entry.id,
+        createdOn: toIsoDate(entry.id),
+        lastModified: toIsoDate(entry.lastModified),
+      };
+      try {
+        const project = await client.getTranslationProject(args.org, args.repo, entry.id, archived);
+        const langs: any[] = Array.isArray(project?.langs) ? project.langs : [];
+        return {
+          ...base,
+          title: project?.title,
+          createdBy: project?.createdBy,
+          ...getProjectStatuses(langs),
+          languages: langs.map((lang) => lang?.code || lang?.name).filter(Boolean),
+          urlCount: Array.isArray(project?.urls) ? project.urls.length : 0,
+          locUrl: getLocUrl(args.org, args.repo, entry.id, archived, project?.view),
+        };
+      } catch (error) {
+        return { ...base, error: formatError(error) };
+      }
+    });
+
+    return jsonResult({
+      archived,
+      total: entries.length,
+      returned: projects.length,
+      projects,
+    });
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
+/**
+ * Handler for da_get_translation_project tool.
+ * Returns per-language translation and rollout progress for one loc app project.
+ */
+export async function handleGetTranslationProject(
+  client: ITranslationClient,
+  args: { org: string; repo: string; id: string; archived?: boolean },
+) {
+  try {
+    const parsed = parseProjectId(args.id);
+    const archived = parsed.archived ?? args.archived ?? false;
+    const project = await client.getTranslationProject(args.org, args.repo, parsed.id, archived);
+    const langs: any[] = Array.isArray(project?.langs) ? project.langs : [];
+    const urls: any[] = Array.isArray(project?.urls) ? project.urls : [];
+
+    return jsonResult({
+      id: parsed.id,
+      archived,
+      title: project?.title,
+      step: project?.view,
+      createdBy: project?.createdBy,
+      modifiedBy: project?.modifiedBy,
+      createdOn: toIsoDate(parsed.id),
+      ...getProjectStatuses(langs),
+      urlCount: urls.length,
+      urls: urls.map((url) => ({
+        path: url?.suppliedPath,
+        status: url?.status,
+        error: url?.error,
+      })),
+      languages: langs.map((lang) => ({
+        name: lang?.name,
+        code: lang?.code,
+        action: lang?.action,
+        translation: lang?.translation ? {
+          status: lang.translation.status,
+          translated: lang.translation.translated,
+          error: lang.translation.error,
+        } : undefined,
+        rollout: lang?.rollout ? {
+          status: lang.rollout.status,
+          ready: lang.rollout.ready,
+        } : undefined,
+        locales: Array.isArray(lang?.locales)
+          ? lang.locales.map((locale: any) => locale?.code ?? locale)
+          : undefined,
+      })),
+      locUrl: getLocUrl(args.org, args.repo, parsed.id, archived, project?.view),
+    });
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
+/**
+ * Handler for da_get_translate_config tool.
+ * Returns the translate.json the loc app uses for a site, with secret-looking values redacted.
+ */
+export async function handleGetTranslateConfig(
+  client: ITranslationClient,
+  args: { org: string; repo: string },
+) {
+  try {
+    const config = await client.getTranslateConfig(args.org, args.repo);
+    if (!config) {
+      return jsonResult({
+        scope: 'default',
+        notes: ['No translate.json was found for this site or org, so the loc app uses its default Google Translate config.'],
+      });
+    }
+
+    const rows: any[] = config.sheets?.config?.data ?? [];
+    const settings = Object.fromEntries(rows
+      .filter((row) => row?.key)
+      .map((row) => [row.key, SECRET_CONFIG_KEY.test(row.key) ? '[redacted]' : row.value]));
+
+    return jsonResult({
+      scope: config.scope,
+      configPath: config.scope === 'site'
+        ? `/${args.org}/${args.repo}/.da/translate.json`
+        : `/${args.org}/.da/translate.json`,
+      translationService: getConfigValue(config.sheets, 'translation.service.name'),
+      languages: formatLanguages(config.sheets),
+      settings,
+    });
+  } catch (error) {
+    return errorResult(error);
+  }
+}

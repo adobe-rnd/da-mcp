@@ -68,4 +68,15 @@ describe('createServer preview/publish tool registration', () => {
       org: 'acme', repo: 'site1', title: 't', paths: [],
     }).success).toBe(false);
   });
+
+  it.each([
+    ['da_list_translation_projects', ['org', 'repo', 'archived', 'limit']],
+    ['da_get_translation_project', ['org', 'repo', 'id', 'archived']],
+    ['da_get_translate_config', ['org', 'repo']],
+  ])('registers %s as a read-only tool', (toolName, keys) => {
+    const tool = registeredTools[toolName];
+    expect(tool).toBeDefined();
+    expect(Object.keys(tool.inputSchema.shape)).toEqual(keys);
+    expect(tool.annotations).toEqual({ readOnlyHint: true });
+  });
 });

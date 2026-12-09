@@ -96,6 +96,12 @@ export interface DATranslationProject {
   modifiedBy?: string;
 }
 
+/** A project file entry from the loc app's active or archive folder. */
+export interface DATranslationProjectEntry {
+  id: string;
+  lastModified?: number;
+}
+
 export interface DATranslateConfig {
   scope: 'site' | 'org';
   sheets: Record<string, any>;
@@ -114,6 +120,12 @@ export interface ITranslationClient {
     project: DATranslationProject,
   ): Promise<DAOperationResponse>;
   getUserEmail(): Promise<string | undefined>;
+  listTranslationProjects(
+    org: string,
+    repo: string,
+    archived: boolean,
+  ): Promise<DATranslationProjectEntry[]>;
+  getTranslationProject(org: string, repo: string, id: string, archived: boolean): Promise<any>;
 }
 
 export interface IAdminClient {

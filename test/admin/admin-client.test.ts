@@ -287,6 +287,7 @@ describe('AdminClient translation methods', () => {
       '.da/translation/active/123.json',
       JSON.stringify(project),
       'application/json',
+      { createOnly: true },
     );
     expect(aemMethods.createSource).not.toHaveBeenCalled();
     expect(isHlx6Mock).not.toHaveBeenCalled();

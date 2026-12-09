@@ -292,7 +292,7 @@ export class AdminClient implements IAdminClient, ITranslationClient {
     project: DATranslationProject,
   ): Promise<DAOperationResponse> {
     const path = `.da/translation/active/${id}.json`;
-    return this.legacy.createSource(org, repo, path, JSON.stringify(project), 'application/json');
+    return this.legacy.createSource(org, repo, path, JSON.stringify(project), 'application/json', { createOnly: true });
   }
 
   async listTranslationProjects(

@@ -278,7 +278,7 @@ export function createServer(
       org: z.string().describe('Organization name'),
       repo: z.string().describe('Site / Repository name'),
       title: z.string().describe('Project title. Non-alphanumeric characters become "-" and it is lowercased (e.g., "Spring launch" becomes "spring-launch").'),
-      paths: z.array(z.string()).min(1).describe('Pages to translate, as site paths (e.g., "/en/products/index") or AEM page URLs from this site. File extensions are dropped.'),
+      paths: z.array(z.string()).min(1).describe('Pages to translate, as site paths (e.g., "/en/products/index") or AEM page URLs from this site. Only the .html suffix is removed; trailing slashes and .json extensions are preserved.'),
     }),
     annotations: { readOnlyHint: false, idempotentHint: false },
   }, (args) => handleCreateTranslationProject(client, args) as Promise<CallToolResult>);

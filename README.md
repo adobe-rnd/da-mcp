@@ -83,6 +83,11 @@ src/
 | `da_get_translation_project` | Get one translation project's pages and per-language translation and rollout progress |
 | `da_get_translate_config` | Get a site's translation config (`translate.json`): service, languages, locales, and settings, with secrets redacted |
 
+`da_create_translation_project` creates a draft in the Experience Workspace
+translation app without overwriting an existing project. It retries timestamp ID
+collisions up to five total attempts. Page paths keep trailing slashes (for index
+pages) and `.json` extensions. Only the `.html` suffix is removed.
+
 `da_upload_media` accepts files up to 4.5 MiB. URL downloads are stopped when the
 actual byte count exceeds this limit, even without a trustworthy `Content-Length`.
 Use the returned `url` to reference uploaded media when present; otherwise use the

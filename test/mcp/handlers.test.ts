@@ -882,6 +882,66 @@ describe('handleCreateTranslationProject', () => {
     expect(body.notes.join(' ')).toMatch(/View all/);
   });
 
+  it('preserves directory and JSON paths while removing only HTML suffixes', async () => {
+    const result = await handleCreateTranslationProject(mockClient, {
+      org: 'acme',
+      repo: 'site1',
+      title: 'launch',
+      paths: [
+        ' /en/products/ ',
+        'https://main--site1--acme.aem.page/en/about/?query=1#heading',
+        '/en/placeholders.json',
+        'https://main--site1--acme.aem.page/en/data.json',
+        '/en/release.v2.html',
+        '/en/release.v2',
+        '///',
+      ],
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.content[0].text).urls).toEqual([
+      { suppliedPath: '/en/products/' },
+      { suppliedPath: '/en/about/' },
+      { suppliedPath: '/en/placeholders.json' },
+      { suppliedPath: '/en/data.json' },
+      { suppliedPath: '/en/release.v2' },
+      { suppliedPath: '/' },
+    ]);
+  });
+
+  it('retries timestamp collisions with new numeric IDs and returns the saved ID', async () => {
+    mockClient.createTranslationProject
+      .mockRejectedValueOnce({ status: 412, message: 'Precondition Failed', backend: 'da-admin' })
+      .mockRejectedValueOnce({ status: 412, message: 'Precondition Failed', backend: 'da-admin' });
+
+    const result = await handleCreateTranslationProject(mockClient, {
+      org: 'acme', repo: 'site1', title: 'launch', paths: ['/en/a'],
+    });
+
+    expect(result.isError).toBeUndefined();
+    const ids = mockClient.createTranslationProject.mock.calls.map((call: unknown[]) => call[2]);
+    expect(ids).toEqual([
+      '1700000000000', '1700000000001', '1700000000002',
+    ]);
+    const body = JSON.parse(result.content[0].text);
+    expect(body.projectPath).toBe('/acme/site1/.da/translation/active/1700000000002.json');
+    expect(body.locUrl).toBe('https://da.live/apps/loc#/basics/acme/site1/.da/translation/active/1700000000002');
+  });
+
+  it('reports the backend error after exhausting collision retries', async () => {
+    mockClient.createTranslationProject.mockRejectedValue({
+      status: 412, message: 'Precondition Failed', backend: 'da-admin',
+    });
+
+    const result = await handleCreateTranslationProject(mockClient, {
+      org: 'acme', repo: 'site1', title: 'launch', paths: ['/en/a'],
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe('DA Admin API Error (412): Precondition Failed');
+    expect(mockClient.createTranslationProject).toHaveBeenCalledTimes(5);
+  });
+
   it.each([
     [{ title: '!!!', paths: ['/a'] }, /title/],
     [{ title: 'ok', paths: ['  '] }, /page path/],
@@ -902,6 +962,7 @@ describe('handleCreateTranslationProject', () => {
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toBe('DA Admin API Error (403): Forbidden');
+    expect(mockClient.createTranslationProject).toHaveBeenCalledTimes(1);
   });
 });
 

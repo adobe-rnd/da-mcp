@@ -212,6 +212,7 @@ export class DAAdminClient implements IAdminClient {
     path: string,
     content: string,
     contentType?: string,
+    { createOnly = false }: { createOnly?: boolean } = {},
   ): Promise<DAOperationResponse> {
     const endpoint = `/source/${org}/${repo}/${path}`;
 
@@ -225,6 +226,7 @@ export class DAAdminClient implements IAdminClient {
     const response = await this.request<DASourceResponse>(endpoint, {
       method: 'POST',
       body: formData,
+      ...(createOnly ? { headers: { 'If-None-Match': '*' } } : {}),
     });
     return {
       success: true,

@@ -2,6 +2,8 @@ import {
   describe, it, expect, vi, beforeEach, afterEach,
 } from 'vitest';
 import { DAAdminClient } from '../../src/da-admin/client';
+import { AdminClient } from '../../src/admin/admin-client';
+import { handleCreateTranslationProject } from '../../src/mcp/handlers';
 
 function createFakeDaadminService(response: Response) {
   return { fetch: vi.fn().mockResolvedValue(response) } as any;
@@ -32,6 +34,51 @@ describe('DAAdminClient', () => {
       previewUrl: 'https://main--site1--acme.aem.page/docs/new',
       liveUrl: 'https://main--site1--acme.aem.live/docs/new',
     });
+    const request = daadminService.fetch.mock.calls[0][0] as Request;
+    expect(request.headers.has('If-None-Match')).toBe(false);
+  });
+
+  it('keeps concurrent translation drafts separate through the real handler and clients', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
+    try {
+      const saved = new Map<string, string>();
+      const daadminService = createFakeDaadminService(new Response());
+      daadminService.fetch.mockImplementation(async (request: Request) => {
+        expect(request.method).toBe('POST');
+        expect(request.headers.get('If-None-Match')).toBe('*');
+        const formData = await request.formData();
+        const data = formData.get('data');
+        if (!(data instanceof Blob)) throw new Error('Expected project content');
+        const content = await data.text();
+        if (saved.has(request.url)) {
+          return new Response(null, { status: 412, statusText: 'Precondition Failed' });
+        }
+        saved.set(request.url, content);
+        return new Response(null, { status: 201 });
+      });
+      const client = new AdminClient({
+        apiToken: 'token', daadminService, kv: {} as KVNamespace,
+      });
+      vi.spyOn(client, 'getTranslateConfig').mockResolvedValue(null);
+      vi.spyOn(client, 'getUserEmail').mockResolvedValue(undefined);
+
+      const results = await Promise.all(['first', 'second'].map((title) => handleCreateTranslationProject(client, {
+        org: 'acme', repo: 'site1', title, paths: [`/en/${title}`],
+      })));
+
+      expect(results.every((result) => !result.isError)).toBe(true);
+      expect(daadminService.fetch).toHaveBeenCalledTimes(3);
+      expect(saved.size).toBe(2);
+      for (const result of results) {
+        const body = JSON.parse(result.content[0].text);
+        const project = JSON.parse(saved.get(`https://admin.da.live/source${body.projectPath}`)!);
+        expect(project.title).toBe(body.title);
+        expect(project.urls).toEqual(body.urls);
+        expect(body.locUrl).toBe(`https://da.live/apps/loc#/basics${body.projectPath.replace(/\.json$/, '')}`);
+      }
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('updateSource does the same', async () => {

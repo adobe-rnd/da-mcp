@@ -808,12 +808,12 @@ export async function handleUnpublishContent(
 }
 
 const LOC_APP_URL = 'https://da.live/apps/loc';
+const PROJECT_CREATE_ATTEMPTS = 5;
 
 function toSuppliedPath(path: string): string {
   let pathname = path.trim();
   if (/^https?:\/\//i.test(pathname)) pathname = new URL(pathname).pathname;
-  const normalized = normalizePath(pathname)!;
-  return normalized ? `/${stripFileExtension(normalized)}` : '/';
+  return `/${pathname.replace(/^\/+/, '').replace(/\.html$/, '')}`;
 }
 
 function formatLanguages(sheets: Record<string, any> | undefined) {
@@ -854,7 +854,7 @@ export async function handleCreateTranslationProject(
       client.getUserEmail(),
     ]);
 
-    const id = String(Date.now());
+    let id = String(Date.now());
     const project = {
       org: args.org,
       site: args.repo,
@@ -865,7 +865,17 @@ export async function handleCreateTranslationProject(
       ...(email ? { createdBy: email, modifiedBy: email } : {}),
     };
 
-    await client.createTranslationProject(args.org, args.repo, id, project);
+    for (let attempt = 0; attempt < PROJECT_CREATE_ATTEMPTS; attempt += 1) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await client.createTranslationProject(args.org, args.repo, id, project);
+        break;
+      } catch (error) {
+        if (typeof error !== 'object' || error === null || !('status' in error)
+          || error.status !== 412 || attempt === PROJECT_CREATE_ATTEMPTS - 1) throw error;
+        id = String(Math.max(Date.now(), Number(id) + 1));
+      }
+    }
 
     const projectPath = `/${args.org}/${args.repo}/.da/translation/active/${id}`;
     const notes = [
